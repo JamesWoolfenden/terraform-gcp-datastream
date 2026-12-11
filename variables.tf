@@ -22,7 +22,6 @@ variable "location" {
 variable "kms_key_name" {
   type        = string
   description = "Resource name of the Cloud KMS key used to encrypt the stream and the datasets it creates (CMEK)"
-  sensitive   = true
 
   validation {
     condition     = length(trimspace(var.kms_key_name)) > 0
@@ -126,8 +125,13 @@ variable "source_mysql" {
     port                           = optional(number, 3306)
     username                       = string
     secret_manager_stored_password = string
+    ssl = optional(object({
+      ca_certificate     = string
+      client_certificate = optional(string)
+      client_key         = optional(string)
+    }))
   })
-  description = "Connection details for the source MySQL server; the replication user's password is referenced as a Secret Manager version name so it never enters Terraform state"
+  description = "Connection details for the source MySQL server; the replication user's password is referenced as a Secret Manager version name so it never enters Terraform state. Set ssl to encrypt the connection: ca_certificate pins the CA that signed the server's certificate, and client_certificate with client_key add mutual TLS"
   sensitive   = true
 
   validation {
@@ -148,6 +152,16 @@ variable "source_mysql" {
   validation {
     condition     = can(regex("^projects/[^/]+/secrets/[^/]+/versions/[^/]+$", var.source_mysql.secret_manager_stored_password))
     error_message = "var.source_mysql.secret_manager_stored_password must be a Secret Manager version name, e.g. projects/p/secrets/s/versions/latest"
+  }
+
+  validation {
+    condition     = var.source_mysql.ssl == null ? true : can(regex("-----BEGIN CERTIFICATE-----", var.source_mysql.ssl.ca_certificate))
+    error_message = "var.source_mysql.ssl.ca_certificate must be a PEM-encoded certificate"
+  }
+
+  validation {
+    condition     = var.source_mysql.ssl == null ? true : (var.source_mysql.ssl.client_certificate == null) == (var.source_mysql.ssl.client_key == null)
+    error_message = "var.source_mysql.ssl.client_certificate and client_key must be set together"
   }
 }
 
